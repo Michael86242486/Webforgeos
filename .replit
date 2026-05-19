@@ -18,3 +18,21 @@ expertMode = true
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 20000
+
+[[ports]]
+localPort = 8080
+externalPort = 80
+
+[[ports]]
+localPort = 8081
+externalPort = 8081
+
+[[ports]]
+localPort = 26107
+externalPort = 3000
+
+[userenv]
+
+[userenv.shared]
+OPENSHIFT_API_URL = "https://api.rm1.0a51.p1.openshiftapps.com:6443"
+OPENSHIFT_NAMESPACE = "michaelademola8624-dev"
