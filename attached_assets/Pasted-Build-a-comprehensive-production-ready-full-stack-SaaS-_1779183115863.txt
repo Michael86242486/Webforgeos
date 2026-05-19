@@ -1,0 +1,38 @@
+Build a comprehensive, production-ready full-stack SaaS platform called "WebForge OS" using React for the frontend, Python (FastAPI) or Node.js (Express) for the backend, and SQLite for the central database. 
+
+The application architecture must feature a premium, dark-mode developer aesthetic (Slate-950 background, Zinc card components, Emerald accents, and sharp borders) and contain the following multi-page routing, generation, and API deployment features:
+
+### 1. USER INTERFACE PAGES & ROUTING (React)
+- **Home Landing (`/`)**: Premium marketing homepage showcasing the "Autonomous Cloud-Native Full-Stack Engineering Hub." Includes hero metrics, service cards for the agent pillars (Architect, UI Engineer, DevOps Cluster), pricing tiers, and a clear call-to-action.
+- **Authentication (`/login` & `/register`)**: Complete form layouts for secure user registration and login session handling.
+- **Customer Control Dashboard (`/dashboard`)**: Displays a grid of the user's active websites. Each project card must show the app name, configuration icons (React, FastAPI, SQLite), generation status badge (queued, generating, ready, failed), and a link to the live OpenShift hosted URL.
+- **Forge System Wizard (`/forge`)**: A multi-step creation flow:
+  - Step 1: Core System Intent (Textarea for the prompt description).
+  - Step 2: Stack Blueprint (Dropdown configurations for Frontend framework, Backend runtime, and Database layers).
+- **Live Workspace Console (`/workspace/:project_id`)**: A high-density split-screen pane showing:
+  - Real-time logging monitor capturing the step-by-step progress of the generation.
+  - Interactive web terminal emulator (simulated shell) letting users pass text commands directly to their deployed systems.
+- **App Preview Viewer (`/preview/:project_id`)**: An iframe viewport wrapping the live deployment path with desktop/tablet/mobile responsiveness toggles.
+
+### 2. CORE BACKEND DATA & AGENT GENERATION (Python/Node)
+- Implement an SQLite database schema to store Users, Projects, Steps Logs, and Live Deployment Routes.
+- Create an asynchronous code generation pipeline triggered by the `/forge` wizard. This pipeline must call the external LLM endpoint to generate full-stack files based on the user's requirements:
+  - **Base URL**: https://aimodelapi.onrender.com/v1
+  - **Bearer Token**: devx-jil1s5favekhajvjsm75vahuqmw1mcna
+  - **Model**: mistralai/mistral-7b-instruct
+- Once code assets are generated, they must be saved inside an organized storage structure on the server before deployment.
+
+### 3. OPENSHIFT CLUSTER API INTEGRATION
+The backend must natively interface with an external OpenShift Kubernetes cluster to handle multi-tenant infrastructure deployments. Read credentials securely from environment variables (`OPENSHIFT_API_URL`, `OPENSHIFT_TOKEN`, `OPENSHIFT_NAMESPACE`).
+When a project finishes generating, execute the following sequential REST API operations against the cluster:
+1. **ConfigMap Creation**: Post the generated code scripts into a `v1/ConfigMap` manifest inside the target namespace.
+2. **Pod/Deployment Configuration**: Issue a POST request to provision a container pod running a runtime image (e.g., `nginx:alpine` or `python`) that mounts the code ConfigMap.
+3. **Service Mapping**: Create a `v1/Service` networking block to expose the pod internally on the required port.
+4. **Route Exposure**: Issue a POST to the `route.openshift.io/v1` API to create an external edge route. Capture the returned public host URL and save it to the SQLite database.
+
+### 4. AUTOMATED BACKEND KEEP-ALIVE PINGER
+Because the target cluster is an OpenShift Developer Sandbox, containers automatically go to sleep (idle) after 30 minutes of zero traffic. 
+- Implement an automated background task (using an interval loop or cron utility) that triggers every 20 minutes.
+- This background task must fetch all active, healthy deployment URLs stored in the SQLite database and send a lightweight `GET` ping request to each one. This simulates continuous incoming traffic to keep the user websites awake, active, and fast 24/7.
+
+Ensure the entire application features excellent state handling, loading indicators during heavy AI generation phases, and responsive mobile adaptation.

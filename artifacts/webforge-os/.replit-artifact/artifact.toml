@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "WebForge OS"
+version = "1.0.0"
+id = "artifacts/webforge-os"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 26107
+
+[services.development]
+run = "pnpm --filter @workspace/webforge-os run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/webforge-os", "run", "build" ]
+publicDir = "artifacts/webforge-os/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "26107"
+BASE_PATH = "/"
