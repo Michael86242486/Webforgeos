@@ -158,3 +158,62 @@ export interface ActivityItem {
   timestamp: string;
 }
 
+export type ProjectMemberRole = typeof ProjectMemberRole[keyof typeof ProjectMemberRole];
+
+
+export const ProjectMemberRole = {
+  owner: 'owner',
+  editor: 'editor',
+  viewer: 'viewer',
+} as const;
+
+export type ProjectMemberStatus = typeof ProjectMemberStatus[keyof typeof ProjectMemberStatus];
+
+
+export const ProjectMemberStatus = {
+  pending: 'pending',
+  accepted: 'accepted',
+  declined: 'declined',
+} as const;
+
+export interface ProjectMember {
+  id: number;
+  projectId: number;
+  invitedByUserId: number;
+  /** @nullable */
+  userId?: number | null;
+  inviteEmail: string;
+  role: ProjectMemberRole;
+  status: ProjectMemberStatus;
+  token: string;
+  createdAt: string;
+}
+
+export type InviteMemberInputRole = typeof InviteMemberInputRole[keyof typeof InviteMemberInputRole];
+
+
+export const InviteMemberInputRole = {
+  editor: 'editor',
+  viewer: 'viewer',
+} as const;
+
+export interface InviteMemberInput {
+  email: string;
+  role?: InviteMemberInputRole;
+}
+
+export interface InviteDetail {
+  id: number;
+  token: string;
+  projectId: number;
+  projectName: string;
+  invitedByName: string;
+  role: string;
+  createdAt: string;
+}
+
+export interface MessageResponse {
+  success: boolean;
+  message: string;
+}
+

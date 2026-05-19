@@ -649,3 +649,86 @@ components:
         - action
         - status
         - timestamp
+
+    ProjectMember:
+      type: object
+      properties:
+        id:
+          type: integer
+        projectId:
+          type: integer
+        invitedByUserId:
+          type: integer
+        userId:
+          type: ["integer", "null"]
+        inviteEmail:
+          type: string
+        role:
+          type: string
+          enum: [owner, editor, viewer]
+        status:
+          type: string
+          enum: [pending, accepted, declined]
+        token:
+          type: string
+        createdAt:
+          type: string
+      required:
+        - id
+        - projectId
+        - invitedByUserId
+        - inviteEmail
+        - role
+        - status
+        - token
+        - createdAt
+
+    InviteMemberInput:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [editor, viewer]
+          default: viewer
+      required:
+        - email
+
+    InviteDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+        token:
+          type: string
+        projectId:
+          type: integer
+        projectName:
+          type: string
+        invitedByName:
+          type: string
+        role:
+          type: string
+        createdAt:
+          type: string
+      required:
+        - id
+        - token
+        - projectId
+        - projectName
+        - invitedByName
+        - role
+        - createdAt
+
+    MessageResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+      required:
+        - success
+        - message

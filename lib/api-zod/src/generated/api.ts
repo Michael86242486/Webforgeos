@@ -232,3 +232,94 @@ export const GetRecentActivityResponseItem = zod.object({
 export const GetRecentActivityResponse = zod.array(GetRecentActivityResponseItem)
 
 
+/**
+ * @summary List members of a project
+ */
+export const ListProjectMembersParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const ListProjectMembersResponseItem = zod.object({
+  "id": zod.number(),
+  "projectId": zod.number(),
+  "invitedByUserId": zod.number(),
+  "userId": zod.number().nullish(),
+  "inviteEmail": zod.string(),
+  "role": zod.enum(['owner', 'editor', 'viewer']),
+  "status": zod.enum(['pending', 'accepted', 'declined']),
+  "token": zod.string(),
+  "createdAt": zod.string()
+})
+export const ListProjectMembersResponse = zod.array(ListProjectMembersResponseItem)
+
+
+/**
+ * @summary Invite a user to a project by email
+ */
+export const InviteProjectMemberParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const inviteProjectMemberBodyRoleDefault = `viewer`;
+
+export const InviteProjectMemberBody = zod.object({
+  "email": zod.string().email(),
+  "role": zod.enum(['editor', 'viewer']).default(inviteProjectMemberBodyRoleDefault)
+})
+
+
+/**
+ * @summary Remove a member from a project
+ */
+export const RemoveProjectMemberParams = zod.object({
+  "id": zod.coerce.number(),
+  "memberId": zod.coerce.number()
+})
+
+export const RemoveProjectMemberResponse = zod.object({
+  "success": zod.boolean(),
+  "message": zod.string()
+})
+
+
+/**
+ * @summary Get pending invites for the current user
+ */
+export const GetMyInvitesResponseItem = zod.object({
+  "id": zod.number(),
+  "token": zod.string(),
+  "projectId": zod.number(),
+  "projectName": zod.string(),
+  "invitedByName": zod.string(),
+  "role": zod.string(),
+  "createdAt": zod.string()
+})
+export const GetMyInvitesResponse = zod.array(GetMyInvitesResponseItem)
+
+
+/**
+ * @summary Accept a project invitation
+ */
+export const AcceptInviteParams = zod.object({
+  "token": zod.coerce.string()
+})
+
+export const AcceptInviteResponse = zod.object({
+  "success": zod.boolean(),
+  "message": zod.string()
+})
+
+
+/**
+ * @summary Decline a project invitation
+ */
+export const DeclineInviteParams = zod.object({
+  "token": zod.coerce.string()
+})
+
+export const DeclineInviteResponse = zod.object({
+  "success": zod.boolean(),
+  "message": zod.string()
+})
+
+
