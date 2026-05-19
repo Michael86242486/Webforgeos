@@ -42,6 +42,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <Link href="/dashboard" className="text-sm font-medium hover:text-primary transition-colors">
                 Dashboard
               </Link>
+              <Link href="/chat" className="text-sm font-medium hover:text-primary transition-colors flex items-center gap-1">
+                AI Chat
+              </Link>
               <Link href="/forge" className="text-sm font-medium hover:text-primary transition-colors">
                 Forge
               </Link>

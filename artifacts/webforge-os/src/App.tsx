@@ -13,6 +13,7 @@ import Dashboard from "@/pages/dashboard";
 import Forge from "@/pages/forge";
 import Workspace from "@/pages/workspace";
 import Preview from "@/pages/preview";
+import Chat from "@/pages/chat";
 import NotFound from "@/pages/not-found";
 
 const queryClient = new QueryClient({
@@ -39,6 +40,8 @@ function Router() {
         <Route path="/forge" component={Forge} />
         <Route path="/workspace/:id" component={Workspace} />
         <Route path="/preview/:id" component={Preview} />
+        <Route path="/chat" component={Chat} />
+        <Route path="/chat/:projectId" component={Chat} />
         <Route component={NotFound} />
       </Switch>
     </Layout>

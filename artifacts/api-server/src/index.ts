@@ -1,6 +1,7 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { startKeepAlivePinger } from "./lib/keepAlive";
+import { startTelegramBot } from "./lib/telegram";
 
 const rawPort = process.env["PORT"];
 
@@ -24,7 +25,8 @@ app.listen(port, (err) => {
 
   logger.info({ port }, "Server listening");
 
-  // Start keep-alive pinger for OpenShift deployments
   startKeepAlivePinger();
   logger.info("Keep-alive pinger started (20 minute interval)");
+
+  startTelegramBot();
 });
