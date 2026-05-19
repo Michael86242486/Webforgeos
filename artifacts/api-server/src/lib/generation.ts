@@ -4,7 +4,7 @@ import { logger } from "./logger";
 
 const LLM_BASE_URL = "https://aimodelapi.onrender.com/v1";
 const LLM_TOKEN = "devx-jil1s5favekhajvjsm75vahuqmw1mcna";
-const LLM_MODEL = "mistralai/mistral-7b-instruct";
+const LLM_MODEL = "llama-3.3-70b-instruct";
 
 async function addLog(projectId: number, step: string, message: string, level: "info" | "success" | "warning" | "error" = "info") {
   await db.insert(stepLogsTable).values({ projectId, step, message, level });

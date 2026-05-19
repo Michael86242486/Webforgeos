@@ -4,6 +4,7 @@ import { eq, and, desc } from "drizzle-orm";
 import { requireAuth } from "../middlewares/requireAuth";
 import { CreateProjectBody, GetProjectParams, DeleteProjectParams, GetProjectLogsParams, RegenerateProjectParams, PingProjectParams } from "@workspace/api-zod";
 import { runGenerationPipeline } from "../lib/generation";
+import { canViewProject, canEditProject, isProjectOwner, getProjectRole } from "../lib/rbac";
 
 const router: IRouter = Router();
 
@@ -25,6 +26,7 @@ function formatProject(p: typeof projectsTable.$inferSelect) {
   };
 }
 
+// GET /projects — only own projects (collaborations accessed via project/:id directly)
 router.get("/projects", requireAuth, async (req, res): Promise<void> => {
   const projects = await db
     .select()
@@ -48,68 +50,56 @@ router.post("/projects", requireAuth, async (req, res): Promise<void> => {
   }).returning();
 
   req.log.info({ projectId: project.id }, "Project created, starting generation");
-
-  // Fire and forget — run async pipeline
   setImmediate(() => runGenerationPipeline(project.id));
-
   res.status(201).json(formatProject(project));
 });
 
+// GET /projects/:id — owner OR accepted member (viewer/editor)
 router.get("/projects/:id", requireAuth, async (req, res): Promise<void> => {
   const params = GetProjectParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: "Invalid project ID" });
-    return;
-  }
+  if (!params.success) { res.status(400).json({ error: "Invalid project ID" }); return; }
+
+  const role = await getProjectRole(params.data.id, req.user!.id);
+  if (!role) { res.status(404).json({ error: "Project not found" }); return; }
 
   const [project] = await db
     .select()
     .from(projectsTable)
-    .where(and(eq(projectsTable.id, params.data.id), eq(projectsTable.userId, req.user!.id)));
+    .where(eq(projectsTable.id, params.data.id));
 
-  if (!project) {
-    res.status(404).json({ error: "Project not found" });
-    return;
-  }
+  if (!project) { res.status(404).json({ error: "Project not found" }); return; }
 
-  res.json(formatProject(project));
+  // Attach effective role so the frontend can gate actions
+  res.json({ ...formatProject(project), myRole: role });
 });
 
+// DELETE /projects/:id — owner only
 router.delete("/projects/:id", requireAuth, async (req, res): Promise<void> => {
   const params = DeleteProjectParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: "Invalid project ID" });
+  if (!params.success) { res.status(400).json({ error: "Invalid project ID" }); return; }
+
+  if (!(await isProjectOwner(params.data.id, req.user!.id))) {
+    res.status(403).json({ error: "Only the project owner can delete it" });
     return;
   }
 
   const [project] = await db
     .delete(projectsTable)
-    .where(and(eq(projectsTable.id, params.data.id), eq(projectsTable.userId, req.user!.id)))
+    .where(eq(projectsTable.id, params.data.id))
     .returning();
 
-  if (!project) {
-    res.status(404).json({ error: "Project not found" });
-    return;
-  }
+  if (!project) { res.status(404).json({ error: "Project not found" }); return; }
 
   res.json({ success: true, message: "Project deleted" });
 });
 
+// GET /projects/:id/logs — owner OR accepted member (viewer/editor can watch logs)
 router.get("/projects/:id/logs", requireAuth, async (req, res): Promise<void> => {
   const params = GetProjectLogsParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: "Invalid project ID" });
-    return;
-  }
+  if (!params.success) { res.status(400).json({ error: "Invalid project ID" }); return; }
 
-  // Verify ownership
-  const [project] = await db
-    .select()
-    .from(projectsTable)
-    .where(and(eq(projectsTable.id, params.data.id), eq(projectsTable.userId, req.user!.id)));
-
-  if (!project) {
-    res.status(404).json({ error: "Project not found" });
+  if (!(await canViewProject(params.data.id, req.user!.id))) {
+    res.status(403).json({ error: "Access denied" });
     return;
   }
 
@@ -129,55 +119,50 @@ router.get("/projects/:id/logs", requireAuth, async (req, res): Promise<void> =>
   })));
 });
 
+// POST /projects/:id/regenerate — owner OR editor (viewers cannot trigger regeneration)
 router.post("/projects/:id/regenerate", requireAuth, async (req, res): Promise<void> => {
   const params = RegenerateProjectParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: "Invalid project ID" });
+  if (!params.success) { res.status(400).json({ error: "Invalid project ID" }); return; }
+
+  if (!(await canEditProject(params.data.id, req.user!.id))) {
+    res.status(403).json({ error: "Viewers cannot trigger regeneration — editor or owner access required" });
     return;
   }
 
   const [project] = await db
     .select()
     .from(projectsTable)
-    .where(and(eq(projectsTable.id, params.data.id), eq(projectsTable.userId, req.user!.id)));
+    .where(eq(projectsTable.id, params.data.id));
 
-  if (!project) {
-    res.status(404).json({ error: "Project not found" });
-    return;
-  }
+  if (!project) { res.status(404).json({ error: "Project not found" }); return; }
 
-  // Reset to queued
   await db.update(projectsTable).set({ status: "queued", deploymentUrl: null }).where(eq(projectsTable.id, project.id));
-
-  // Clear old logs
   await db.delete(stepLogsTable).where(eq(stepLogsTable.projectId, project.id));
-
-  // Restart pipeline
   setImmediate(() => runGenerationPipeline(project.id));
 
   const [updated] = await db.select().from(projectsTable).where(eq(projectsTable.id, project.id));
+  req.log.info({ projectId: project.id, triggeredBy: req.user!.id }, "Regeneration triggered via RBAC");
   res.json(formatProject(updated));
 });
 
+// POST /projects/:id/ping — owner OR accepted member
 router.post("/projects/:id/ping", requireAuth, async (req, res): Promise<void> => {
   const params = PingProjectParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: "Invalid project ID" });
+  if (!params.success) { res.status(400).json({ error: "Invalid project ID" }); return; }
+
+  if (!(await canViewProject(params.data.id, req.user!.id))) {
+    res.status(403).json({ error: "Access denied" });
     return;
   }
 
   const [project] = await db
     .select()
     .from(projectsTable)
-    .where(and(eq(projectsTable.id, params.data.id), eq(projectsTable.userId, req.user!.id)));
+    .where(eq(projectsTable.id, params.data.id));
 
-  if (!project) {
-    res.status(404).json({ error: "Project not found" });
-    return;
-  }
+  if (!project) { res.status(404).json({ error: "Project not found" }); return; }
 
   const url = project.deploymentUrl ?? "";
-
   if (!url) {
     res.json({ projectId: project.id, url: "", success: false, statusCode: null, latencyMs: null });
     return;
@@ -188,7 +173,7 @@ router.post("/projects/:id/ping", requireAuth, async (req, res): Promise<void> =
     const pingRes = await fetch(url, { method: "GET", signal: AbortSignal.timeout(8000) });
     const latencyMs = Date.now() - start;
     res.json({ projectId: project.id, url, success: pingRes.ok, statusCode: pingRes.status, latencyMs });
-  } catch (e: any) {
+  } catch {
     const latencyMs = Date.now() - start;
     res.json({ projectId: project.id, url, success: false, statusCode: null, latencyMs });
   }

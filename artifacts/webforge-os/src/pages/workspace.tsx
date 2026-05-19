@@ -14,7 +14,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { TeamPanel } from "@/components/team-panel";
 import {
   RefreshCw, ExternalLink, Terminal, Activity,
-  CheckCircle, AlertTriangle, Clock, Loader2, Users
+  CheckCircle, AlertTriangle, Clock, Loader2, Users,
+  Eye, ShieldAlert
 } from "lucide-react";
 
 const LOG_COLORS: Record<string, string> = {
@@ -38,24 +39,32 @@ const CANNED_RESPONSES: Record<string, string> = {
   clear     Clear terminal output
   ping      Ping deployment URL
   info      Show project info
-  team      Show team members`,
+  team      Open Team tab
+  whoami    Show current user`,
   status: "Fetching project status... see status bar above",
   ping: "Sending keep-alive ping to deployment URL...",
   info: "WebForge OS Terminal v1.0 — Autonomous cloud-native engineering hub",
   ls: "app/  server/  infra/  README.md  Dockerfile  openshift.yaml",
   pwd: "/workspace/project",
-  whoami: "webforge-agent",
+  whoami: "__whoami__",
   version: "WebForge OS v2.4.1",
   clear: "__clear__",
 };
 
 type ActivePane = "logs" | "terminal" | "team";
+type ProjectRole = "owner" | "editor" | "viewer";
 
 interface TerminalLine {
   id: number;
   type: "input" | "output";
   text: string;
 }
+
+const ROLE_BADGE: Record<ProjectRole, { label: string; className: string }> = {
+  owner:  { label: "Owner",  className: "bg-yellow-500/10 text-yellow-300 border-yellow-500/30" },
+  editor: { label: "Editor", className: "bg-blue-500/10 text-blue-300 border-blue-500/30" },
+  viewer: { label: "Viewer", className: "bg-secondary text-muted-foreground border-border" },
+};
 
 export default function Workspace() {
   const params = useParams<{ id: string }>();
@@ -83,7 +92,10 @@ export default function Workspace() {
   });
   const regenerate = useRegenerateProject();
 
-  const isOwner = !!user && !!project && project.userId === (user as any).id;
+  // Extract the effective role returned by the API
+  const myRole: ProjectRole = ((project as any)?.myRole as ProjectRole) ?? "viewer";
+  const canEdit = myRole === "owner" || myRole === "editor";
+  const isOwner = myRole === "owner";
 
   useEffect(() => {
     if (!isAuthenticated) setLocation("/login");
@@ -103,6 +115,11 @@ export default function Workspace() {
   useEffect(() => { logsEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [logs]);
   useEffect(() => { termEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [termLines]);
 
+  function addTermLine(text: string, type: "input" | "output" = "output") {
+    setTermLines(prev => [...prev, { id: termCounter, type, text }]);
+    setTermCounter(c => c + 1);
+  }
+
   function handleTermCommand(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key !== "Enter") return;
     const cmd = termInput.trim().toLowerCase();
@@ -114,13 +131,32 @@ export default function Workspace() {
     if (response === "__clear__") {
       setTermLines([{ id: termCounter + 1, type: "output", text: "Terminal cleared." }]);
       setTermCounter(c => c + 2);
-    } else if (cmd === "team") {
+    } else if (response === "__whoami__") {
       setTermLines(prev => [...prev, inputLine, {
         id: termCounter + 1, type: "output",
-        text: "Opening Team panel...",
+        text: `${user?.name ?? "unknown"} <${user?.email ?? "unknown"}>\nRole: ${myRole} on this project`,
+      }]);
+      setTermCounter(c => c + 2);
+    } else if (cmd === "team") {
+      setTermLines(prev => [...prev, inputLine, {
+        id: termCounter + 1, type: "output", text: "Opening Team panel...",
       }]);
       setTermCounter(c => c + 2);
       setActivePane("team");
+    } else if (cmd === "regen" || cmd === "regenerate") {
+      if (!canEdit) {
+        setTermLines(prev => [...prev, inputLine, {
+          id: termCounter + 1, type: "output",
+          text: "Permission denied: Viewers cannot trigger regeneration.\nContact the project owner to request editor access.",
+        }]);
+        setTermCounter(c => c + 2);
+      } else {
+        setTermLines(prev => [...prev, inputLine, {
+          id: termCounter + 1, type: "output", text: "Triggering regeneration pipeline...",
+        }]);
+        setTermCounter(c => c + 2);
+        handleRegenerate();
+      }
     } else if (response) {
       setTermLines(prev => [...prev, inputLine, { id: termCounter + 1, type: "output", text: response }]);
       setTermCounter(c => c + 2);
@@ -128,7 +164,7 @@ export default function Workspace() {
       if (cmd === "status" && project) {
         setTermLines(prev => [...prev, {
           id: termCounter + 2, type: "output",
-          text: `Project: ${project.name}\nStatus: ${project.status}\nFiles: ${project.generatedFiles ?? "pending"}\nURL: ${project.deploymentUrl ?? "not deployed"}`,
+          text: `Project: ${project.name}\nStatus: ${project.status}\nFiles: ${project.generatedFiles ?? "pending"}\nURL: ${project.deploymentUrl ?? "not deployed"}\nYour role: ${myRole}`,
         }]);
         setTermCounter(c => c + 1);
       }
@@ -138,13 +174,23 @@ export default function Workspace() {
         setTermCounter(c => c + 1);
       }
     } else {
-      setTermLines(prev => [...prev, inputLine, { id: termCounter + 1, type: "output", text: `wf: command not found: ${cmd}` }]);
+      setTermLines(prev => [...prev, inputLine, {
+        id: termCounter + 1, type: "output", text: `wf: command not found: ${cmd}`,
+      }]);
       setTermCounter(c => c + 2);
     }
     setTermInput("");
   }
 
   async function handleRegenerate() {
+    if (!canEdit) {
+      toast({
+        title: "Permission denied",
+        description: "Viewers cannot trigger regeneration. You need editor or owner access.",
+        variant: "destructive",
+      });
+      return;
+    }
     try {
       await regenerate.mutateAsync({ id: projectId });
       queryClient.invalidateQueries({ queryKey: getGetProjectQueryKey(projectId) });
@@ -156,23 +202,24 @@ export default function Workspace() {
   }
 
   const statusConfig: Record<string, { label: string; icon: React.ElementType; className: string }> = {
-    queued:     { label: "Queued",     icon: Clock,          className: "bg-yellow-500/10 text-yellow-300 border-yellow-500/30" },
-    generating: { label: "Generating", icon: Loader2,        className: "bg-blue-500/10 text-blue-300 border-blue-500/30 animate-pulse" },
-    ready:      { label: "Ready",      icon: CheckCircle,    className: "bg-emerald-500/10 text-emerald-300 border-emerald-500/30" },
-    failed:     { label: "Failed",     icon: AlertTriangle,  className: "bg-destructive/10 text-red-300 border-destructive/30" },
+    queued:     { label: "Queued",     icon: Clock,         className: "bg-yellow-500/10 text-yellow-300 border-yellow-500/30" },
+    generating: { label: "Generating", icon: Loader2,       className: "bg-blue-500/10 text-blue-300 border-blue-500/30 animate-pulse" },
+    ready:      { label: "Ready",      icon: CheckCircle,   className: "bg-emerald-500/10 text-emerald-300 border-emerald-500/30" },
+    failed:     { label: "Failed",     icon: AlertTriangle, className: "bg-destructive/10 text-red-300 border-destructive/30" },
   };
   const sc = statusConfig[project?.status ?? "queued"] ?? statusConfig.queued;
+  const roleBadge = ROLE_BADGE[myRole];
 
   const tabConfig: Array<{ id: ActivePane; label: string; icon: React.ElementType }> = [
-    { id: "logs",     label: "Pipeline",  icon: Activity },
-    { id: "terminal", label: "Terminal",  icon: Terminal },
-    { id: "team",     label: "Team",      icon: Users },
+    { id: "logs",     label: "Pipeline", icon: Activity },
+    { id: "terminal", label: "Terminal", icon: Terminal },
+    { id: "team",     label: "Team",     icon: Users },
   ];
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       {/* Status bar */}
-      <div className="border-b border-border bg-card/50 px-6 py-3 flex items-center gap-4 shrink-0 flex-wrap">
+      <div className="border-b border-border bg-card/50 px-6 py-3 flex items-center gap-3 shrink-0 flex-wrap">
         {loadingProject ? (
           <Skeleton className="h-6 w-48" />
         ) : (
@@ -186,16 +233,40 @@ export default function Workspace() {
             {project?.generatedFiles && (
               <span className="text-xs text-muted-foreground font-mono">{project.generatedFiles} files</span>
             )}
+            {/* Role badge */}
+            {!loadingProject && (
+              <Badge className={`${roleBadge.className} flex items-center gap-1 text-xs shrink-0`} data-testid="badge-my-role">
+                {myRole === "viewer" && <Eye className="w-3 h-3" />}
+                {roleBadge.label}
+              </Badge>
+            )}
             <div className="ml-auto flex items-center gap-2">
-              {project?.status === "failed" && (
-                <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={handleRegenerate}
-                  disabled={regenerate.isPending} data-testid="button-regenerate">
+              {/* Viewer read-only notice */}
+              {myRole === "viewer" && (
+                <span className="text-xs text-muted-foreground flex items-center gap-1">
+                  <Eye className="w-3 h-3" /> Read-only access
+                </span>
+              )}
+              {/* Regenerate — owner or editor only */}
+              {project?.status === "failed" && canEdit && (
+                <Button size="sm" variant="outline" className="gap-1 text-xs"
+                  onClick={handleRegenerate} disabled={regenerate.isPending}
+                  data-testid="button-regenerate">
                   <RefreshCw className="w-3 h-3" /> Regenerate
+                </Button>
+              )}
+              {/* Viewer sees a disabled regenerate with tooltip */}
+              {project?.status === "failed" && !canEdit && (
+                <Button size="sm" variant="outline" className="gap-1 text-xs opacity-40 cursor-not-allowed"
+                  disabled title="Viewers cannot trigger regeneration"
+                  data-testid="button-regenerate-disabled">
+                  <ShieldAlert className="w-3 h-3" /> Regenerate
                 </Button>
               )}
               {project?.deploymentUrl && (
                 <Button size="sm" variant="outline" className="gap-1 text-xs"
-                  onClick={() => setLocation(`/preview/${projectId}`)} data-testid="button-preview">
+                  onClick={() => setLocation(`/preview/${projectId}`)}
+                  data-testid="button-preview">
                   <ExternalLink className="w-3 h-3" /> Preview
                 </Button>
               )}
@@ -223,9 +294,21 @@ export default function Workspace() {
         ))}
       </div>
 
-      {/* Main content — switches between panes */}
+      {/* Viewer read-only banner */}
+      {myRole === "viewer" && !loadingProject && (
+        <div className="px-4 py-2 bg-secondary/50 border-b border-border flex items-center gap-2 shrink-0"
+          data-testid="viewer-banner">
+          <Eye className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+          <span className="text-xs text-muted-foreground">
+            You have <strong>viewer</strong> access — you can watch pipeline logs and browse the terminal, but cannot modify this project.
+            Ask the owner to grant you editor access to enable regeneration and deployment management.
+          </span>
+        </div>
+      )}
+
+      {/* Main content */}
       <div className="flex-1 overflow-hidden">
-        {/* Generation Pipeline Logs */}
+        {/* Pipeline Logs */}
         {activePane === "logs" && (
           <div className="h-full flex flex-col overflow-hidden">
             <div className="flex-1 overflow-y-auto p-4 space-y-1" data-testid="log-container">
@@ -265,10 +348,8 @@ export default function Workspace() {
 
         {/* Terminal */}
         {activePane === "terminal" && (
-          <div
-            className="h-full flex flex-col overflow-hidden bg-[#0a0e17]"
-            onClick={() => inputRef.current?.focus()}
-          >
+          <div className="h-full flex flex-col overflow-hidden bg-[#0a0e17]"
+            onClick={() => inputRef.current?.focus()}>
             <div className="flex-1 overflow-y-auto p-4 font-mono text-xs space-y-0.5"
               data-testid="terminal-container">
               {termLines.map(line => (
@@ -293,7 +374,7 @@ export default function Workspace() {
                   data-testid="terminal-input"
                   autoFocus
                 />
-                <span className="w-2 h-4 bg-emerald-400 cursor-blink inline-block" />
+                <span className="w-2 h-4 bg-emerald-400 inline-block" />
               </div>
               <div ref={termEndRef} />
             </div>
