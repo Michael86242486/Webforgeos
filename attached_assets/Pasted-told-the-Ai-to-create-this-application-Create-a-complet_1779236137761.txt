@@ -1,0 +1,116 @@
+told the Ai to create this application
+Create a complete modern AI-powered SaaS platform called "SkillForge".
+
+Project Goal:
+SkillForge helps users learn skills through AI-generated roadmaps, courses, tasks, and progress tracking.
+
+Requirements:
+
+Frontend:
+
+Build with React + Tailwind CSS
+Responsive mobile-first design
+Modern glassmorphism + smooth animations
+Dark/light mode toggle
+Beautiful dashboard UI
+Sidebar navigation
+Notifications panel
+Settings page
+User profile page
+Pages:
+
+Landing Page
+Features Page
+Pricing Page
+Login Page
+Signup Page
+User Dashboard
+Course Explorer
+AI Assistant Page
+Task Manager
+Analytics Page
+Settings Page
+Admin Dashboard
+Authentication:
+
+Email signup/login
+JWT authentication
+Google login
+Password reset
+Session persistence
+Role-based access:
+User
+Admin
+Backend:
+
+FastAPI
+REST APIs
+API documentation
+Protected routes
+Middleware
+Error handling
+Database:
+PostgreSQL schema:
+
+Users:
+
+id
+username
+email
+password_hash
+profile_image
+role
+created_at
+Courses:
+
+id
+title
+description
+category
+difficulty
+Tasks:
+
+id
+user_id
+task_name
+completed
+Progress:
+
+id
+user_id
+course_id
+completion_percentage
+Features:
+
+AI chatbot assistant
+AI-generated learning roadmaps
+Search system
+Bookmark courses
+Notifications
+Analytics charts
+User progress tracking
+Admin statistics
+Activity feed
+DevOps:
+
+Docker support
+Dockerfile
+docker-compose
+.env setup
+requirements.txt
+package.json
+Output Structure:
+
+===== FILE: frontend/... =====
+
+===== FILE: backend/... =====
+
+===== FILE: database/... =====
+
+===== FILE: docker/... =====
+
+Generate complete production-ready code with working logic. Do not use placeholders. Ensure navigation, APIs, authentication, and database connections work properly.
+And it created nonsense for me what this
+https://webforge-4-michael-ademola-michaelademola8624-dev.apps.rm1.0a51.p1.openshiftapps.com
+And I want users to be able to create websites directly in the Ai chat interface and what the Ai to be able to create websites too in the interface and fix this problem let it create wonderful and stunning websites
+
