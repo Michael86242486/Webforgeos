@@ -1,0 +1,438 @@
+import AdmZip from "adm-zip";
+import { logger } from "./logger";
+import { generateWebsiteHtml } from "./websiteGen";
+
+const LLM_BASE_URL = "https://aimodelapi.onrender.com/v1";
+const LLM_TOKEN = "devx-jil1s5favekhajvjsm75vahuqmw1mcna";
+const MODEL = "llama-3.3-70b-instruct";
+
+export interface GeneratedFile {
+  path: string;
+  language: string;
+  content: string;
+  description: string;
+}
+
+export interface ProjectPlan {
+  title: string;
+  description: string;
+  steps: string[];
+  techStack: { name: string; role: string }[];
+  architecture: string;
+}
+
+export interface GeneratedProject {
+  plan: ProjectPlan;
+  files: GeneratedFile[];
+  zipBase64: string;
+  websiteHtml: string;
+  websiteTitle: string;
+}
+
+async function askAI(systemPrompt: string, userPrompt: string, maxTokens = 2000): Promise<string> {
+  const res = await fetch(`${LLM_BASE_URL}/chat/completions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${LLM_TOKEN}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: MODEL,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      max_tokens: maxTokens,
+      temperature: 0.7,
+    }),
+  });
+  if (!res.ok) throw new Error(`AI error ${res.status}`);
+  const data = await res.json() as { choices: Array<{ message: { content: string } }> };
+  return data.choices[0]?.message?.content ?? "";
+}
+
+export async function generateProjectPlan(prompt: string): Promise<ProjectPlan> {
+  const raw = await askAI(
+    "You are a senior software architect. Output ONLY valid JSON — no markdown, no explanation.",
+    `Create a detailed project plan for: ${prompt}
+
+Return a JSON object with this exact structure:
+{
+  "title": "Project name",
+  "description": "One paragraph description",
+  "steps": ["Step 1: ...", "Step 2: ...", "Step 3: ...", "Step 4: ...", "Step 5: ..."],
+  "techStack": [
+    {"name": "React", "role": "Frontend framework"},
+    {"name": "Node.js", "role": "Backend runtime"},
+    {"name": "PostgreSQL", "role": "Database"},
+    {"name": "Docker", "role": "Containerization"}
+  ],
+  "architecture": "Brief architecture description (2-3 sentences)"
+}`,
+    800
+  );
+
+  try {
+    const cleaned = raw.replace(/```json\s*/gi, "").replace(/```\s*/g, "").trim();
+    return JSON.parse(cleaned) as ProjectPlan;
+  } catch {
+    return {
+      title: prompt.slice(0, 60),
+      description: `A full-stack application built for: ${prompt}`,
+      steps: [
+        "Step 1: Design UI components and page layouts",
+        "Step 2: Build REST API endpoints with authentication",
+        "Step 3: Create PostgreSQL database schema and migrations",
+        "Step 4: Connect frontend to backend APIs",
+        "Step 5: Containerize with Docker and configure deployment",
+      ],
+      techStack: [
+        { name: "React", role: "Frontend framework" },
+        { name: "Node.js/Express", role: "Backend API" },
+        { name: "PostgreSQL", role: "Database" },
+        { name: "Docker", role: "Containerization" },
+      ],
+      architecture: `A modern full-stack architecture with a React SPA frontend, RESTful Express API backend, and PostgreSQL database. Deployed via Docker containers on OpenShift Kubernetes.`,
+    };
+  }
+}
+
+async function generateExpressServer(prompt: string, plan: ProjectPlan): Promise<string> {
+  return askAI(
+    "You are a senior Node.js backend engineer. Generate complete, production-ready code only.",
+    `Generate a complete Express.js server for: ${prompt}
+
+Requirements:
+- Use Express 5, express-validator, bcryptjs, jsonwebtoken, pg (node-postgres)
+- Include CORS, helmet, rate limiting middleware
+- Include full JWT authentication (register, login, /me endpoint)
+- Include all CRUD routes for the main entities
+- Include error handling middleware
+- Use async/await throughout
+- Include database connection pool setup
+- Include comprehensive comments
+- The server should listen on process.env.PORT ?? 3000
+
+Output ONLY the JavaScript code for server.js, starting with require/import statements.`,
+    3000
+  );
+}
+
+async function generateDatabaseSchema(prompt: string, plan: ProjectPlan): Promise<string> {
+  return askAI(
+    "You are a senior database architect. Generate complete PostgreSQL DDL.",
+    `Generate a complete PostgreSQL database schema for: ${prompt}
+
+Requirements:
+- Include all necessary tables based on the project
+- Include proper data types, constraints, indexes
+- Include foreign keys and relationships
+- Include created_at, updated_at timestamps on all tables
+- Include trigger for auto-updating updated_at
+- Include sample seed data (5-10 rows per table)
+- Include comments explaining each table
+
+Output ONLY SQL code starting with -- Database Schema for ${plan.title}`,
+    2000
+  );
+}
+
+async function generateDockerCompose(prompt: string, plan: ProjectPlan): Promise<string> {
+  return `version: '3.9'
+
+# ${plan.title} — Docker Compose Configuration
+# Generated by WebForge OS
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:80"
+    environment:
+      - VITE_API_URL=http://localhost:4000
+    depends_on:
+      - api
+    networks:
+      - app-network
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "4000:4000"
+    environment:
+      - NODE_ENV=production
+      - PORT=4000
+      - DATABASE_URL=postgresql://postgres:password@db:5432/${plan.title.toLowerCase().replace(/\s+/g, "_")}
+      - JWT_SECRET=\${JWT_SECRET}
+      - CORS_ORIGIN=http://localhost:3000
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - app-network
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_DB=${plan.title.toLowerCase().replace(/\s+/g, "_")}
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=\${POSTGRES_PASSWORD:-password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app-network
+    ports:
+      - "5432:5432"
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+`;
+}
+
+async function generatePackageJson(plan: ProjectPlan): Promise<string> {
+  return JSON.stringify({
+    name: plan.title.toLowerCase().replace(/\s+/g, "-"),
+    version: "1.0.0",
+    description: plan.description,
+    main: "server.js",
+    scripts: {
+      start: "node server.js",
+      dev: "nodemon server.js",
+      "db:migrate": "node scripts/migrate.js",
+      "db:seed": "node scripts/seed.js",
+      test: "jest",
+    },
+    dependencies: {
+      express: "^5.0.0",
+      cors: "^2.8.5",
+      helmet: "^7.1.0",
+      "express-rate-limit": "^7.4.0",
+      bcryptjs: "^2.4.3",
+      jsonwebtoken: "^9.0.2",
+      pg: "^8.13.0",
+      "express-validator": "^7.2.0",
+      dotenv: "^16.4.5",
+      morgan: "^1.10.0",
+      uuid: "^10.0.0",
+    },
+    devDependencies: {
+      nodemon: "^3.1.7",
+      jest: "^29.7.0",
+      "@types/node": "^22.0.0",
+    },
+    engines: {
+      node: ">=20.0.0",
+    },
+  }, null, 2);
+}
+
+async function generateEnvFile(plan: ProjectPlan): Promise<string> {
+  return `# ${plan.title} — Environment Variables
+# Copy this file to .env and fill in your values
+
+# Server
+NODE_ENV=development
+PORT=4000
+
+# Database
+DATABASE_URL=postgresql://postgres:password@localhost:5432/${plan.title.toLowerCase().replace(/\s+/g, "_")}
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=your_secure_password_here
+POSTGRES_DB=${plan.title.toLowerCase().replace(/\s+/g, "_")}
+
+# Authentication
+JWT_SECRET=your_super_secret_jwt_key_minimum_32_chars_here
+JWT_EXPIRES_IN=7d
+
+# CORS
+CORS_ORIGIN=http://localhost:3000
+
+# Optional: AI Integration
+OPENAI_API_KEY=your_openai_api_key_here
+
+# Optional: Email (nodemailer)
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=your_email@gmail.com
+SMTP_PASS=your_app_password_here
+`;
+}
+
+async function generateReadme(plan: ProjectPlan, prompt: string): Promise<string> {
+  return `# ${plan.title}
+
+> ${plan.description}
+
+**Generated by [WebForge OS](https://webforge.dev) — Build. Forge. Deploy.**
+
+---
+
+## 🚀 Quick Start
+
+\`\`\`bash
+# Clone the repository
+git clone https://github.com/yourusername/${plan.title.toLowerCase().replace(/\s+/g, "-")}
+
+# Install dependencies
+npm install
+
+# Set up environment variables
+cp .env.example .env
+# Edit .env with your values
+
+# Start the database
+docker-compose up -d db
+
+# Run migrations
+npm run db:migrate
+
+# Start development server
+npm run dev
+\`\`\`
+
+## 🏗️ Architecture
+
+${plan.architecture}
+
+## 🛠️ Tech Stack
+
+${plan.techStack.map(t => `- **${t.name}** — ${t.role}`).join("\n")}
+
+## 📁 Project Structure
+
+\`\`\`
+${plan.title.toLowerCase().replace(/\s+/g, "-")}/
+├── frontend/          # React frontend application
+│   ├── index.html     # Main HTML entry
+│   ├── src/           # React components
+│   └── Dockerfile     # Frontend container
+├── backend/           # Express API server
+│   ├── server.js      # Main server file
+│   ├── routes/        # API route handlers
+│   ├── middleware/    # Express middleware
+│   └── Dockerfile     # Backend container
+├── database/          # Database files
+│   └── schema.sql     # PostgreSQL schema
+├── docker-compose.yml # Container orchestration
+├── .env.example       # Environment template
+└── README.md          # This file
+\`\`\`
+
+## 🔑 API Endpoints
+
+| Method | Endpoint | Description | Auth |
+|--------|----------|-------------|------|
+| POST | /api/auth/register | User registration | No |
+| POST | /api/auth/login | User login | No |
+| GET | /api/auth/me | Current user | Yes |
+| GET | /api/resources | List resources | Yes |
+| POST | /api/resources | Create resource | Yes |
+| PUT | /api/resources/:id | Update resource | Yes |
+| DELETE | /api/resources/:id | Delete resource | Yes |
+
+## 🐳 Docker Deployment
+
+\`\`\`bash
+# Build and start all services
+docker-compose up --build
+
+# Stop services
+docker-compose down
+
+# View logs
+docker-compose logs -f api
+\`\`\`
+
+## 🌊 OpenShift Deployment
+
+\`\`\`bash
+# Login to OpenShift
+oc login <cluster-url> --token=<token>
+
+# Create project
+oc new-project ${plan.title.toLowerCase().replace(/\s+/g, "-")}
+
+# Deploy from Docker Compose
+kompose convert
+oc apply -f .
+\`\`\`
+
+---
+
+*Built with ❤️ using WebForge OS — Build. Forge. Deploy.*
+`;
+}
+
+export async function generateFullProject(prompt: string): Promise<GeneratedProject> {
+  logger.info({ prompt: prompt.slice(0, 100) }, "Starting full project generation");
+
+  // Step 1: Generate plan
+  const plan = await generateProjectPlan(prompt);
+  logger.info({ title: plan.title }, "Project plan created");
+
+  // Step 2: Generate all files in parallel
+  const [
+    websiteResult,
+    serverJs,
+    schemaSQL,
+    dockerCompose,
+    packageJson,
+    envFile,
+    readme,
+  ] = await Promise.all([
+    generateWebsiteHtml(`${plan.title}: ${plan.description}. Create a stunning, complete frontend website with all pages, navigation, and real content.`).catch(() => ({ html: "", title: plan.title })),
+    generateExpressServer(prompt, plan).catch(() => "// Server generation failed\nconst express = require('express');\nconst app = express();\napp.listen(3000);"),
+    generateDatabaseSchema(prompt, plan).catch(() => `-- Schema for ${plan.title}\nCREATE TABLE IF NOT EXISTS users (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW());`),
+    generateDockerCompose(prompt, plan),
+    generatePackageJson(plan),
+    generateEnvFile(plan),
+    generateReadme(plan, prompt),
+  ]);
+
+  logger.info("All project files generated, creating ZIP");
+
+  // Step 3: Create ZIP
+  const zip = new AdmZip();
+  const projectName = plan.title.toLowerCase().replace(/\s+/g, "-");
+
+  const files: GeneratedFile[] = [
+    { path: `${projectName}/frontend/index.html`, language: "html", content: websiteResult.html, description: "Main frontend application — complete HTML/CSS/JS" },
+    { path: `${projectName}/backend/server.js`, language: "javascript", content: serverJs, description: "Express.js REST API server with authentication" },
+    { path: `${projectName}/database/schema.sql`, language: "sql", content: schemaSQL, description: "PostgreSQL database schema with seed data" },
+    { path: `${projectName}/docker-compose.yml`, language: "yaml", content: dockerCompose, description: "Docker Compose for full-stack deployment" },
+    { path: `${projectName}/backend/package.json`, language: "json", content: packageJson, description: "Node.js dependencies and scripts" },
+    { path: `${projectName}/.env.example`, language: "bash", content: envFile, description: "Environment variables template" },
+    { path: `${projectName}/README.md`, language: "markdown", content: readme, description: "Setup guide and documentation" },
+  ];
+
+  for (const file of files) {
+    zip.addFile(file.path, Buffer.from(file.content, "utf-8"));
+  }
+
+  const zipBuffer = zip.toBuffer();
+  const zipBase64 = zipBuffer.toString("base64");
+
+  logger.info({ zipSizeKB: Math.round(zipBuffer.length / 1024), files: files.length }, "Project ZIP created");
+
+  return {
+    plan,
+    files,
+    zipBase64,
+    websiteHtml: websiteResult.html,
+    websiteTitle: websiteResult.title,
+  };
+}
